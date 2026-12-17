@@ -3,7 +3,7 @@
 A free, zero-login web app that helps engineering teams and founders calculate how much they are overpaying for frontier LLM APIs. Users describe their workload in plain English or via a structured form and get an instant, deterministic breakdown of savings across model downgrades, prompt caching, batch pricing, smart routing, and Meterline's 20% committed capacity discount.
 
 **Live URL:** https://meterline-optimizer-opal.vercel.app/
-**Demo Video:** [YOUR_LOOM_OR_YOUTUBE_LINK]
+**Demo Video:** https://drive.google.com/file/d/1lPrIaoKKv0VqKj5y9FqSQwNrBFveuXmv/view?usp=sharing
 
 ## Screenshots
 ![Plain-English Intake & Form](./screenshots/intake.png)
