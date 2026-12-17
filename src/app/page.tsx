@@ -1,10 +1,23 @@
 "use client";
 
-import { useCallback, useState, useSyncExternalStore } from "react";
-import { MODELS } from "@/lib/models";
-import { QualityRequirement, TaskType, WorkloadLine } from "@/lib/schema";
+import { useCallback, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Calculator,
+  Check,
+  CheckCircle2,
+  Copy,
+  Mail,
+  Plus,
+  Sparkles,
+} from "lucide-react";
+import { WorkloadLine } from "@/lib/schema";
 import { analyzeWorkload, ReportSummary } from "@/lib/costEngine";
+import { AiWorkloadAssistant } from "@/components/AiWorkloadAssistant";
+import { WorkloadCard } from "@/components/WorkloadCard";
 import { ResultsView } from "@/components/ResultsView";
+import { Card } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
+import { FieldLabel, SelectField, TextInput } from "@/components/ui/FormControls";
 
 const STORAGE_KEY = "meterline_workload_v1";
 
@@ -69,6 +82,7 @@ function writeStoredLines(next: WorkloadLine[]) {
 
 export default function HomePage() {
   const lines = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const resultsRef = useRef<HTMLDivElement | null>(null);
 
   const setLines = useCallback(
     (updater: WorkloadLine[] | ((prev: WorkloadLine[]) => WorkloadLine[])) => {
@@ -87,6 +101,7 @@ export default function HomePage() {
 
   // Results & Lead Capture state
   const [summary, setSummary] = useState<ReportSummary | null>(null);
+  const [calculatedTick, setCalculatedTick] = useState(0);
   const [email, setEmail] = useState("");
   const [companyName, setCompanyName] = useState("");
   const [role, setRole] = useState("");
@@ -94,6 +109,7 @@ export default function HomePage() {
   const [saving, setSaving] = useState(false);
   const [savedUrl, setSavedUrl] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
   async function handlePlainEnglishParse() {
     if (!plainText.trim()) return;
@@ -112,7 +128,10 @@ export default function HomePage() {
         return;
       }
       setLines(data.lines);
-      setIntakeNotes(data.notes || "Review the extracted fields below (inferred fields are highlighted) before calculating.");
+      setIntakeNotes(
+        data.notes ||
+          "Review the extracted fields below (inferred fields are highlighted) before calculating."
+      );
       setSummary(null);
     } catch {
       setIntakeError("Network error while calling AI intake. Please use the manual form below.");
@@ -139,7 +158,11 @@ export default function HomePage() {
   function handleCalculate(e: React.FormEvent) {
     e.preventDefault();
     setSummary(analyzeWorkload(lines));
+    setCalculatedTick((c) => c + 1);
     setSavedUrl(null);
+    requestAnimationFrame(() => {
+      resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   }
 
   async function handleSaveReport(e: React.FormEvent) {
@@ -165,279 +188,269 @@ export default function HomePage() {
     }
   }
 
+  async function handleCopyReportUrl() {
+    if (!savedUrl) return;
+    try {
+      await navigator.clipboard.writeText(savedUrl);
+      setCopiedUrl(true);
+      setTimeout(() => setCopiedUrl(false), 2000);
+    } catch {
+      // Ignore clipboard failures
+    }
+  }
+
   return (
-    <main className="mx-auto max-w-4xl px-4 py-10 text-slate-900">
-      <header className="mb-8 space-y-2">
-        <p className="text-xs font-bold uppercase tracking-wider text-indigo-600">Meterline Free Tool</p>
-        <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
-          Stop Overpaying for Frontier LLM APIs
-        </h1>
-        <p className="text-base text-slate-600">
-          Describe your AI workload in plain English or enter your numbers to see exact monthly savings from model downgrades, prompt caching, batching, and routing.
-        </p>
-      </header>
+    <div className="relative min-h-screen overflow-x-clip bg-[#090B10] text-[#F5F7FC]">
+      {/* Subtle top ambient radial accent */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,rgba(118,92,255,0.14),transparent)]"
+      />
 
-      {/* Plain-English AI Intake */}
-      <section className="mb-8 rounded-xl border border-indigo-200 bg-indigo-50/60 p-5">
-        <label htmlFor="plain-intake" className="block text-sm font-bold text-indigo-950">
-          Quick Start: Describe your workload in plain English (AI-assisted)
-        </label>
-        <textarea
-          id="plain-intake"
-          rows={3}
-          maxLength={1500}
-          value={plainText}
-          onChange={(e) => setPlainText(e.target.value)}
-          placeholder='e.g., "We run a support bot on GPT-4o with 40k chats/month and a long system prompt, plus a nightly job tagging 200k tickets."'
-          className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm focus:border-indigo-500 focus:outline-none"
-        />
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            disabled={intakeLoading || !plainText.trim()}
-            onClick={handlePlainEnglishParse}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
-          >
-            {intakeLoading ? "Extracting..." : "Auto-Fill Form with AI"}
-          </button>
-          <span className="text-xs text-slate-500">{plainText.length}/1500 chars • Math is 100% deterministic</span>
-        </div>
-        {intakeError && <p className="mt-2 text-sm font-medium text-red-700">{intakeError}</p>}
-        {intakeNotes && <p className="mt-2 text-sm font-medium text-indigo-900">{intakeNotes}</p>}
-      </section>
-
-      {/* Manual / Review Workload Form */}
-      <form onSubmit={handleCalculate} className="space-y-6">
-        {lines.map((line, idx) => (
-          <div key={line.id} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-            <div className="flex items-center justify-between">
-              <input
-                aria-label="Workload name"
-                value={line.name}
-                onChange={(e) => updateLine(idx, { name: e.target.value })}
-                className="font-bold text-slate-900 border-b border-transparent focus:border-indigo-500 focus:outline-none"
-              />
-              {lines.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => removeLine(idx)}
-                  className="text-xs font-medium text-red-600 hover:underline"
-                >
-                  Remove
-                </button>
-              )}
-            </div>
-
-            {line.inferredFields && line.inferredFields.length > 0 && (
-              <p className="rounded bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
-                <strong>AI inferred:</strong> {line.inferredFields.join(", ")} — please review before calculating.
-              </p>
-            )}
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600">Current Model</label>
-                <select
-                  value={line.modelId}
-                  onChange={(e) => {
-                    const m = MODELS.find((x) => x.id === e.target.value);
-                    if (m) updateLine(idx, { modelId: m.id, provider: m.provider });
-                  }}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm"
-                >
-                  {MODELS.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.provider} — {m.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600">Task Type</label>
-                <select
-                  value={line.taskType}
-                  onChange={(e) => updateLine(idx, { taskType: e.target.value as TaskType })}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm"
-                >
-                  <option value="chat">Chat / Assistant</option>
-                  <option value="classification_extraction">Classification / Extraction</option>
-                  <option value="summarisation">Summarisation</option>
-                  <option value="code_generation">Code Generation</option>
-                  <option value="rag_qa">RAG / Q&amp;A</option>
-                  <option value="agentic_multistep">Agentic / Multi-step</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600">Quality Requirement</label>
-                <select
-                  value={line.qualityRequirement}
-                  onChange={(e) => updateLine(idx, { qualityRequirement: e.target.value as QualityRequirement })}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm"
-                >
-                  <option value="must_stay_frontier">Must stay frontier</option>
-                  <option value="good_enough">Good enough is fine</option>
-                  <option value="cheapest_that_works">Cheapest that works</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600">Requests / Month</label>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={line.requestsPerMonth}
-                  onChange={(e) => updateLine(idx, { requestsPerMonth: Number(e.target.value) })}
-                  className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600">Avg Input Tokens</label>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={line.avgInputTokens}
-                  onChange={(e) => updateLine(idx, { avgInputTokens: Number(e.target.value) })}
-                  className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600">Avg Output Tokens</label>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={line.avgOutputTokens}
-                  onChange={(e) => updateLine(idx, { avgOutputTokens: Number(e.target.value) })}
-                  className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600">
-                  Repeated Prefix (Caching): {Math.round(line.repeatedPrefixShare * 100)}%
-                </label>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={Math.round(line.repeatedPrefixShare * 100)}
-                  onChange={(e) => updateLine(idx, { repeatedPrefixShare: Number(e.target.value) / 100 })}
-                  className="mt-2 w-full"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600">
-                  Can Wait 24h (Batch): {Math.round(line.batchableShare * 100)}%
-                </label>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={Math.round(line.batchableShare * 100)}
-                  onChange={(e) => updateLine(idx, { batchableShare: Number(e.target.value) / 100 })}
-                  className="mt-2 w-full"
-                />
-              </div>
-            </div>
+      <main className="relative mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+        {/* Header */}
+        <header className="mb-10 max-w-3xl space-y-4">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#765CFF]/35 bg-[#765CFF]/10 px-3 py-1">
+            <Sparkles className="h-3 w-3 text-[#9B8AFF]" aria-hidden="true" />
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9B8AFF]">
+              Meterline Free Tool
+            </span>
           </div>
-        ))}
 
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={addLine}
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            + Add Workload Line
-          </button>
-          <button
-            type="submit"
-            className="rounded-lg bg-slate-900 px-6 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
-          >
-            Calculate Savings
-          </button>
-        </div>
-      </form>
+          <h1 className="text-3xl font-bold tracking-[-0.03em] leading-[1.12] text-[#F5F7FC] sm:text-4xl lg:text-5xl">
+            Stop Overpaying for{" "}
+            <span className="bg-gradient-to-r from-[#9B8AFF] to-[#765CFF] bg-clip-text text-transparent">
+              Frontier LLM APIs
+            </span>
+          </h1>
 
-      {/* Results & Lead Capture (Only shown AFTER calculation) */}
-      {summary && (
-        <div className="mt-10 space-y-10">
-          <ResultsView summary={summary} />
+          <p className="text-base leading-relaxed text-[#929BAD] sm:text-lg">
+            Describe your AI workload or enter your usage numbers to discover how much you can save with smarter model selection, prompt caching, batching, and routing.
+          </p>
+        </header>
 
-          <section id="save-report" className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h3 className="text-lg font-bold text-slate-900">
-              {summary.ctaMode === "already_efficient"
-                ? "Get Notified When Prices Drop for Your Stack"
-                : "Save & Get Your Shareable Report Link"}
-            </h3>
-            <p className="mt-1 text-sm text-slate-600">
-              We&apos;ll email you a permanent public link (with your email and company name stripped out).
-            </p>
+        <div className="space-y-8">
+          {/* Plain-English AI Intake */}
+          <AiWorkloadAssistant
+            plainText={plainText}
+            onChangeText={setPlainText}
+            onParse={handlePlainEnglishParse}
+            loading={intakeLoading}
+            error={intakeError}
+            notes={intakeNotes}
+          />
 
-            {savedUrl ? (
-              <div className="mt-4 rounded-lg bg-emerald-50 p-4 text-sm text-emerald-900">
-                <p className="font-semibold">Report saved & emailed!</p>
-                <a href={savedUrl} className="mt-1 block font-mono underline break-all">
-                  {savedUrl}
-                </a>
+          {/* Workload Configuration Section */}
+          <form onSubmit={handleCalculate} className="space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-semibold tracking-tight text-[#F5F7FC]">
+                  Workload Configuration
+                </h2>
+                <p className="mt-0.5 text-sm text-[#929BAD]">
+                  Adjust token volumes, quality constraints, and caching or batching eligibility per workload.
+                </p>
               </div>
-            ) : (
-              <form onSubmit={handleSaveReport} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <input
-                  type="email"
-                  required
-                  placeholder="Work email *"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="rounded-lg border border-slate-300 p-2.5 text-sm"
+              <span className="font-mono text-xs text-[#929BAD]">
+                {lines.length} {lines.length === 1 ? "line" : "lines"} configured
+              </span>
+            </div>
+
+            <div className="space-y-5">
+              {lines.map((line, idx) => (
+                <WorkloadCard
+                  key={line.id}
+                  line={line}
+                  index={idx}
+                  canRemove={lines.length > 1}
+                  onUpdate={updateLine}
+                  onRemove={removeLine}
                 />
-                <input
-                  type="text"
-                  placeholder="Company name (optional)"
-                  value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
-                  className="rounded-lg border border-slate-300 p-2.5 text-sm"
-                />
-                <input
-                  type="text"
-                  placeholder="Role (optional, e.g. CTO)"
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                  className="rounded-lg border border-slate-300 p-2.5 text-sm"
-                />
-                <select
-                  aria-label="Monthly LLM spend band"
-                  value={spendBand}
-                  onChange={(e) => setSpendBand(e.target.value)}
-                  className="rounded-lg border border-slate-300 bg-white p-2.5 text-sm"
+              ))}
+            </div>
+
+            {/* Workload Management Actions */}
+            <div className="flex flex-col-reverse gap-3 rounded-2xl border border-white/[0.08] bg-[#10141D] p-4 sm:flex-row sm:items-center sm:justify-between">
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                onClick={addLine}
+                icon={<Plus className="h-4 w-4 text-[#9B8AFF]" aria-hidden="true" />}
+                className="w-full sm:w-auto"
+              >
+                + Add Workload Line
+              </Button>
+
+              <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:gap-3">
+                {calculatedTick > 0 && summary && (
+                  <span className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[#28C997]">
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Audit updated
+                  </span>
+                )}
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  icon={<Calculator className="h-4 w-4" aria-hidden="true" />}
+                  className="w-full sm:w-auto"
                 >
-                  <option value="<$1k/mo">Under $1k/mo</option>
-                  <option value="$1k-$5k/mo">$1k – $5k/mo</option>
-                  <option value="$5k-$25k/mo">$5k – $25k/mo</option>
-                  <option value="$25k+/mo">$25k+/mo</option>
-                </select>
-                <div className="sm:col-span-2">
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
-                  >
-                    {saving ? "Saving..." : "Email Me My Shareable Report"}
-                  </button>
-                  {saveError && <p className="mt-2 text-sm text-red-700">{saveError}</p>}
+                  Calculate Savings
+                </Button>
+              </div>
+            </div>
+          </form>
+
+          {/* Results & Lead Capture (Only shown AFTER calculation) */}
+          {summary && (
+            <div ref={resultsRef} id="results-dashboard" className="scroll-mt-8 space-y-8 pt-4">
+              <div className="border-t border-white/[0.08] pt-8">
+                <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#28C997]">
+                      Optimization Audit Complete
+                    </p>
+                    <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#F5F7FC]">
+                      Savings &amp; Cost Breakdown
+                    </h2>
+                  </div>
                 </div>
-              </form>
-            )}
-          </section>
+
+                <ResultsView summary={summary} />
+              </div>
+
+              <Card id="save-report" variant="elevated" className="p-6 sm:p-8">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#765CFF]/35 bg-[#765CFF]/15 text-[#9B8AFF]">
+                    <Mail className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-semibold text-[#F5F7FC]">
+                      {summary.ctaMode === "already_efficient"
+                        ? "Get Notified When Prices Drop for Your Stack"
+                        : "Save & Get Your Shareable Report Link"}
+                    </h3>
+                    <p className="mt-1 text-sm text-[#929BAD]">
+                      We&apos;ll email you a permanent public link with your email and company name stripped out.
+                    </p>
+                  </div>
+                </div>
+
+                {savedUrl ? (
+                  <div className="mt-6 rounded-xl border border-[#28C997]/35 bg-[#28C997]/10 p-4">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-[#28C997]">
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      <span>Report saved &amp; emailed!</span>
+                    </div>
+                    <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <a
+                        href={savedUrl}
+                        className="font-mono text-sm text-[#F5F7FC] underline decoration-[#28C997]/60 underline-offset-4 break-all hover:text-[#28C997]"
+                      >
+                        {savedUrl}
+                      </a>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={handleCopyReportUrl}
+                        icon={
+                          copiedUrl ? (
+                            <Check className="h-3.5 w-3.5 text-[#28C997]" aria-hidden="true" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          )
+                        }
+                        className="shrink-0"
+                      >
+                        {copiedUrl ? "Copied" : "Copy link"}
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSaveReport} className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <FieldLabel htmlFor="lead-email" label="Work Email *" />
+                      <TextInput
+                        id="lead-email"
+                        type="email"
+                        required
+                        placeholder="you@company.com"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                      />
+                    </div>
+
+                    <div>
+                      <FieldLabel htmlFor="lead-company" label="Company Name (optional)" />
+                      <TextInput
+                        id="lead-company"
+                        type="text"
+                        placeholder="Acme AI"
+                        value={companyName}
+                        onChange={(e) => setCompanyName(e.target.value)}
+                      />
+                    </div>
+
+                    <div>
+                      <FieldLabel htmlFor="lead-role" label="Role (optional)" />
+                      <TextInput
+                        id="lead-role"
+                        type="text"
+                        placeholder="CTO, Head of AI, Staff Engineer"
+                        value={role}
+                        onChange={(e) => setRole(e.target.value)}
+                      />
+                    </div>
+
+                    <div>
+                      <FieldLabel htmlFor="lead-spend" label="Monthly LLM Spend Band" />
+                      <SelectField
+                        id="lead-spend"
+                        aria-label="Monthly LLM spend band"
+                        value={spendBand}
+                        onChange={(e) => setSpendBand(e.target.value)}
+                      >
+                        <option value="<$1k/mo" className="bg-[#121722]">
+                          Under $1k/mo
+                        </option>
+                        <option value="$1k-$5k/mo" className="bg-[#121722]">
+                          $1k – $5k/mo
+                        </option>
+                        <option value="$5k-$25k/mo" className="bg-[#121722]">
+                          $5k – $25k/mo
+                        </option>
+                        <option value="$25k+/mo" className="bg-[#121722]">
+                          $25k+/mo
+                        </option>
+                      </SelectField>
+                    </div>
+
+                    <div className="sm:col-span-2 pt-1">
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        size="lg"
+                        loading={saving}
+                        icon={<Mail className="h-4 w-4" aria-hidden="true" />}
+                        className="w-full sm:w-auto"
+                      >
+                        {saving ? "Saving..." : "Email Me My Shareable Report"}
+                      </Button>
+                      {saveError && (
+                        <p role="alert" className="mt-2.5 text-sm text-rose-400">
+                          {saveError}
+                        </p>
+                      )}
+                    </div>
+                  </form>
+                )}
+              </Card>
+            </div>
+          )}
         </div>
-      )}
-    </main>
+      </main>
+    </div>
   );
 }
