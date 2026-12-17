@@ -4,6 +4,8 @@ let dailyLlmCount = 0;
 let dailyResetAt = Date.now() + 24 * 60 * 60 * 1000;
 
 export const DAILY_LLM_CALL_CAP = 500; // ~500 gpt-4o-mini calls << $0.50/day
+export const INTAKE_MAX_USES_PER_IP = 3;
+export const INTAKE_WINDOW_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 export function checkIpRateLimit(
   ip: string,

@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { IntakeResponseSchema } from "@/lib/schema";
 import { MODELS } from "@/lib/models";
-import { checkDailyLlmCap, checkIpRateLimit } from "@/lib/rateLimit";
+import {
+  checkDailyLlmCap,
+  checkIpRateLimit,
+  INTAKE_MAX_USES_PER_IP,
+  INTAKE_WINDOW_MS,
+} from "@/lib/rateLimit";
 
 const MAX_INPUT_CHARS = 1500;
 
@@ -31,12 +36,26 @@ Valid modelIds: ${MODELS.map((m) => `${m.id} (${m.provider})`).join(", ")}.
 If the user mentions "GPT-4" or "GPT-4-class", use "gpt-4o". If they mention "nightly" or "offline", set batchableShare to 0.8 or 1.0. If they mention "long system prompt", set repeatedPrefixShare to 0.6.`;
 
 export async function POST(req: NextRequest) {
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-  const rate = checkIpRateLimit(`intake:${ip}`, 10, 60 * 60 * 1000);
+  const ip =
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    req.headers.get("x-real-ip")?.trim() ||
+    "unknown";
+  const rate = checkIpRateLimit(
+    `intake:${ip}`,
+    INTAKE_MAX_USES_PER_IP,
+    INTAKE_WINDOW_MS
+  );
   if (!rate.allowed) {
     return NextResponse.json(
-      { error: "Rate limit exceeded. Please use the manual form or try again later." },
-      { status: 429 }
+      {
+        error: `Limit of ${INTAKE_MAX_USES_PER_IP} AI autofill requests reached. Please use the manual form below.`,
+      },
+      {
+        status: 429,
+        headers: rate.retryAfterSec
+          ? { "Retry-After": String(rate.retryAfterSec) }
+          : undefined,
+      }
     );
   }
 
@@ -55,9 +74,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (!process.env.OPENAI_API_KEY || !checkDailyLlmCap()) {
+  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  if (!apiKey || apiKey === "sk-..." || !checkDailyLlmCap()) {
     return NextResponse.json(
-      { error: "AI intake is temporarily unavailable (daily cap reached). Please fill out the form manually." },
+      { error: "AI intake is temporarily unavailable. Please fill out the form manually." },
       { status: 503 }
     );
   }
@@ -70,7 +90,7 @@ export async function POST(req: NextRequest) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+        Authorization: `Bearer ${apiKey}`,
       },
       signal: controller.signal,
       body: JSON.stringify({
