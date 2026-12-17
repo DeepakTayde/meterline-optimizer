@@ -1,0 +1,19 @@
+# Retrospective
+
+## 1. Hardest Bug & Root Cause
+The sneakiest bug happened right after pushing our first commit to GitHub Actions: `npm run typecheck` (`tsc --noEmit`) passed locally on my machine, yet failed immediately in CI with `src/app/layout.tsx(20,50): error TS2304: Cannot find name 'LayoutProps'`. Locally, `create-next-app` had already warmed `.next/types/routes.d.ts`, where Next.js 16 generates the global `LayoutProps<"/">` helper. In a clean CI checkout, `.next/` did not exist yet, so `tsc --noEmit` failed before `next build` ever ran. Updating the `typecheck` script to `next typegen && tsc --noEmit` and testing from a deleted `.next/` directory fixed it permanently. A close second was Next.js 16's `cacheComponents: true` flag blocking `/report/[id]` during `next build` until the async Supabase fetch and `await params` were wrapped inside `<Suspense>`.
+
+## 2. A Decision We Reversed
+Early in the UI implementation, `HomePage` used a standard `useState` + `useEffect` pattern to load saved workloads from `localStorage` after mount. That triggered React 19's `react-hooks/set-state-in-effect` ESLint error (`Calling setState synchronously within an effect can trigger cascading renders`). Instead of disabling the ESLint rule, I reversed the pattern completely and replaced it with a small `useSyncExternalStore` external store backed by `localStorage` and a stable server snapshot. We also reversed the initial light-card-on-system-background styling—which rendered near-black headings on a `#0a0a0a` dark-mode body—into a cohesive dark `#090B10` SaaS theme with dedicated `Card`, `Button`, `FormControls`, `AiWorkloadAssistant`, and `WorkloadCard` components.
+
+## 3. An Input That Broke (or Could Break) the Intake Prompt
+Short or vague descriptions like `"We run a support bot on GPT-4 with 40k chats/month"` break naive intake prompts in two ways: the LLM invents non-canonical model IDs (`gpt-4-turbo` instead of `gpt-4o`) or guesses token counts silently without telling the user. When a non-catalog `modelId` hits `getModelById()`, the cost engine throws. We hardened the prompt by injecting the exact valid `modelId` list from `MODELS`, explicitly mapping `"GPT-4"` / `"GPT-4-class"` to `"gpt-4o"`, requiring `inferredFields` to flag guessed values in the UI, and enforcing a strict `IntakeResponseSchema` check in `/api/intake` with a 3-request/24h per-IP cap and a clean fallback to manual entry.
+
+## 4. Using AI Coding Tools & Catching Mistakes
+AI assistance accelerated scaffolding the 5-lever waterfall math, Zod schemas, route tests, and Tailwind component refactor in a single focused sprint. At the same time, it still required active verification: the initial `useEffect` persistence snippet failed `eslint` under React 19 rules, the first `/report/[id]` page failed `next build` under `cacheComponents: true`, and `vitest` installation hit an `ERESOLVE` conflict with `@types/node@^20`. Running `npm run lint`, `npm run typecheck` on a clean `.next` directory, `npm test`, `next build`, and live Chrome verification caught every issue before committing.
+
+## 5. Self-Ratings (1–10)
+- **Correctness & Math Integrity:** `9/10` — The deterministic waterfall engine is isolated from LLM guesses, re-computed server-side in `/api/reports`, and verified by 17 unit tests.
+- **UI/UX & Responsiveness:** `9/10` — Clean Linear/Vercel-inspired dark UI, zero horizontal overflow at `1440px` and `390px`, custom purple sliders, and zero hydration errors.
+- **Security & Abuse Protection:** `8/10` — Server-only secrets, Supabase RLS with non-PII `select` on public reports, HTML-escaped emails, and a 3-request/24h per-IP limit on `/api/intake` (in-memory rate limits reset across serverless cold starts, which is documented for future Redis upgrade).
+- **Documentation & Verification Discipline:** `9/10` — Every CI check, pricing source, tier judgment call, and test case is verified against the actual code.

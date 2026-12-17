@@ -1,36 +1,73 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Meterline LLM Cost Optimizer
 
-## Getting Started
+A free, zero-login web app that helps engineering teams and founders calculate how much they are overpaying for frontier LLM APIs. Users describe their workload in plain English or via a structured form and get an instant, deterministic breakdown of savings across model downgrades, prompt caching, batch pricing, smart routing, and Meterline's 20% committed capacity discount.
 
-First, run the development server:
+**Live URL:** https://meterline-optimizer-opal.vercel.app/
+**Demo Video:** [YOUR_LOOM_OR_YOUTUBE_LINK]
 
+## Screenshots
+![Plain-English Intake & Form](./screenshots/intake.png)
+![Cost Breakdown & Lever Chart](./screenshots/results.png)
+![Public Shareable Report](./screenshots/public-report.png)
+
+## Quick Start
+
+### 1. Install & Run Locally
 ```bash
+git clone https://github.com/DeepakTayde/meterline-optimizer.git
+cd meterline-optimizer
+npm install
+cp .env.example .env.local
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### 2. Environment Variables
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Create `.env.local` (already gitignored) with:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+* `OPENAI_API_KEY`: Server-only key for plain-English intake (`gpt-4o-mini`)
+* `SUPABASE_URL`: Supabase project URL
+* `SUPABASE_SERVICE_ROLE_KEY`: Server-only service role key (bypasses RLS for server writes/reads)
+* `RESEND_API_KEY`: Resend API key for transactional report emails
+* `RESEND_FROM_EMAIL`: Verified sender address
+* `NEXT_PUBLIC_APP_URL`: Deployed base URL (e.g., `https://your-app.vercel.app`)
 
-## Learn More
+Run [supabase/schema.sql](./supabase/schema.sql) in the Supabase SQL Editor to create `public.reports` with Row Level Security enabled.
 
-To learn more about Next.js, take a look at the following resources:
+### 3. Deploy
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Push to GitHub and import into Vercel. Add the environment variables above in Vercel Project Settings (`NEXT_PUBLIC_APP_URL` set to your live Vercel URL) and redeploy.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Decisions & Trade-offs
 
-## Deploy on Vercel
+1. **Deterministic cost engine over LLM math:** LLMs hallucinate arithmetic and double-count discounts. We isolate the LLM strictly to plain-English JSON extraction and run all pricing math in pure TypeScript (`src/lib/costEngine.ts`).
+2. **Sequential waterfall for savings levers:** Applying caching or batching to a model we recommend replacing would inflate savings. We apply Downgrade → Caching → Batch → Routing → Committed strictly in order.
+3. **Server-side Supabase Service Role + RLS enabled:** Keeping RLS on with zero public policies prevents anyone from scraping lead emails, while `/report/[id]` explicitly selects only non-PII columns.
+4. **Pure Tailwind CSS bars instead of Recharts/Chart.js:** Keeps the client bundle tiny so mobile Lighthouse Performance stays ≥ 85 and Accessibility ≥ 90.
+5. **In-memory IP rate limiter + hard daily cap:** Zero external Redis dependency for the MVP (`3` AI intake requests per IP per 24h, `10` report saves/hr per IP, `500` LLM calls/day global cap), paired with a hard spend limit in the OpenAI billing dashboard.
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### 2. Environment Variables
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Create `.env.local` (already gitignored) with:
+
+* `OPENAI_API_KEY`: Server-only key for plain-English intake (`gpt-4o-mini`)
+* `SUPABASE_URL`: Supabase project URL
+* `SUPABASE_SERVICE_ROLE_KEY`: Server-only service role key (bypasses RLS for server writes/reads)
+* `RESEND_API_KEY`: Resend API key for transactional report emails
+* `RESEND_FROM_EMAIL`: Verified sender address
+* `NEXT_PUBLIC_APP_URL`: Deployed base URL (e.g., `https://your-app.vercel.app`)
+
+Run [supabase/schema.sql](./supabase/schema.sql) in the Supabase SQL Editor to create `public.reports` with Row Level Security enabled.
+
+### 3. Deploy
+
+Push to GitHub and import into Vercel. Add the environment variables above in Vercel Project Settings (`NEXT_PUBLIC_APP_URL` set to your live Vercel URL) and redeploy.
+
+## Decisions & Trade-offs
+
+1. **Deterministic cost engine over LLM math:** LLMs hallucinate arithmetic and double-count discounts. We isolate the LLM strictly to plain-English JSON extraction and run all pricing math in pure TypeScript (`src/lib/costEngine.ts`).
+2. **Sequential waterfall for savings levers:** Applying caching or batching to a model we recommend replacing would inflate savings. We apply Downgrade → Caching → Batch → Routing → Committed strictly in order.
+3. **Server-side Supabase Service Role + RLS enabled:** Keeping RLS on with zero public policies prevents anyone from scraping lead emails, while `/report/[id]` explicitly selects only non-PII columns.
+4. **Pure Tailwind CSS bars instead of Recharts/Chart.js:** Keeps the client bundle tiny so mobile Lighthouse Performance stays ≥ 85 and Accessibility ≥ 90.
+5. **In-memory IP rate limiter + hard daily cap:** Zero external Redis dependency for the MVP (`3` AI intake requests per IP per 24h, `10` report saves/hr per IP, `500` LLM calls/day global cap), paired with a hard spend limit in the OpenAI billing dashboard.
